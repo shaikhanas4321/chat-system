@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     'accounts',
     'chat',
     'rest_framework',
+    "channels",
     "corsheaders",
     'django.contrib.admin',
     'django.contrib.auth',
@@ -107,7 +108,7 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = 'chatSystem.wsgi.application'
-
+ASGI_APPLICATION = "chatSystem.asgi.application"
 
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
