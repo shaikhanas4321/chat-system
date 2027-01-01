@@ -2,7 +2,8 @@ from channels.generic.websocket import AsyncWebsocketConsumer
 import json
 from django.db import models
 from channels.db import database_sync_to_async
-from chat.models import Conversation
+
+from chat.models import Conversation , Message
 class ChatConsumer(AsyncWebsocketConsumer):
     async def connect(self):
          user = self.scope["user"]
@@ -26,34 +27,67 @@ class ChatConsumer(AsyncWebsocketConsumer):
          )
          await self.accept()
 
-
-
-          
     async def disconnect(self, code):
-         await self.channel_layer.group_discard(
-              self.room_group_name,
-              self.channel_name
-         )
+         if hasattr(self, "room_group_name"):
+          await self.channel_layer.group_discard(
+            self.room_group_name,
+            self.channel_name
+        )
     async def receive(self, text_data ):
-      data  = json.loads(text_data)
-      message = data["message"]
-
-      await self.channel_layer.group_send (
-              self.room_group_name,{
+      try:
+        data  = json.loads(text_data)
+      except (json.JSONDecodeError , TypeError):
+          await self.send(text_data=json.dump({
+              "error ":"invalid JSON"
+          }))
+          return
+      content = data.get("message")
+      if not isinstance(content , str) or not content.strip():
+          await self.send(text_data=json.dump({
+              "error":"message cannot be empty ."
+          }))
+          return
+      content = content.strip()
+      if len(content) > 5000:
+          await self.send(text_data=json.dump({
+              "error": "Message is too long."
+          }))
+          return
+      saved_message = await self.save_message(content)
+      await self.channel_layer.group_send(
+          self.room_group_name,
+          {
               "type":"chat.message",
-              "message": message
-              }
-         )
+              
+              **saved_message
+          }
+      )
+
+      
     async def chat_message(self, event):
-
-        message = event["message"]
-
         await self.send(text_data=json.dumps({
-            "message": message
+           "id": event["id"],
+           "message": event["message"],
+           "sender_id": event["sender_id"],
+           "created_at": event["created_at"]
         }))
+
     @database_sync_to_async
     def is_conversation_member(self, user_id ,conversation_id):
         return Conversation.objects.filter(id = conversation_id).filter(
             models.Q(user1_id = user_id) | 
             models.Q(user2_id = user_id)
         ).exists()
+    @database_sync_to_async
+    def save_message(self , content):
+        message = Message.objects.create(
+           conversation = self.conversation_id,
+           sender_id = self.scope["user"].pk,
+           content = content
+        )
+        return {
+        "id": message.id,
+        "message": message.content,
+        "sender_id": message.sender_id,
+        "created_at": message.created_at.isoformat()
+        }
