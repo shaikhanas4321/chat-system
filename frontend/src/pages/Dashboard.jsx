@@ -51,7 +51,7 @@ export default function Dashboard() {
   const [userSearchInput, setUserSearchInput] = useState('');
 
   const messagesEndRef = useRef(null);
-
+  const socketRef = useRef(null);
   // 1. Initial Authentication & User Profile Check
   useEffect(() => {
     async function initUser() {
@@ -131,6 +131,54 @@ export default function Dashboard() {
       isMounted = false;
     };
   }, [selectedConversation]);
+  //4 websocket connection for real time messaging
+  useEffect(() => {
+    if(!selectedConversation) return;
+    const token = localStorage.getItem('access_token');
+    if(!token){
+      console.error("access token not found");
+      return;
+    }
+    const socket = new WebSocket(
+       `ws://127.0.0.1:8000/ws/chat/${selectedConversation.id}/?token=${encodeURIComponent(token)}`
+    );
+    socketRef.current = socket;
+    socket.onopen = () => {
+      console.log('chat websocket connected')
+    };
+    socket.onmessage = (event)=>{
+      const data = JSON.parse(event.data);
+      if(data.error){
+        console.error('server error:' , data.error);
+        return;
+      }
+      const newMessage = {
+      id: data.id,
+      content: data.message,
+      sender: data.sender_id,
+      created_at: data.created_at,
+      };
+      setMessages((prevMessages) =>{
+        const alreadyExist = prevMessages.some(
+          (msg) => msg.id === newMessage.id
+        );
+      if (alreadyExist) return prevMessages;
+      return[...prevMessages, newMessage];
+      });
+    };
+    socket.onerror = (error) =>{
+      console.error('WebSocket Error:', error);
+
+    };
+   socket.onclose = (event) => {
+    console.log('WebSocket Closed:', event.code);
+  };
+
+  return () => {
+    socket.close();
+    socketRef.current = null;
+  };   
+  }, [selectedConversation]);
 
   // Scroll to bottom when messages update
   useEffect(() => {
@@ -158,20 +206,19 @@ export default function Dashboard() {
   const handleSendMessage = async (e) => {
     e.preventDefault();
     if (!composerText.trim() || !selectedConversation || isSending) return;
-
-    const text = composerText.trim();
-    setIsSending(true);
-
-    try {
-      const savedMessage = await chatService.sendMessage(selectedConversation.id, text);
-      setMessages((prev) => [...prev, savedMessage]);
-      setComposerText('');
-    } catch (err) {
-      const errMsg = extractErrorMessage(err, 'Failed to send message. Please try again.');
-      alert(errMsg);
-    } finally {
-      setIsSending(false);
+    const socket = socketRef.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN){
+      alert('chat connection is not ready , please wait');
     }
+      const text = composerText.trim();
+
+  setIsSending(true);
+
+  socket.send(JSON.stringify({
+    message: text,
+  }));
+  setComposerText('');
+  setIsSending(false);
   };
 
   // 5. Create or Open Conversation with Another User

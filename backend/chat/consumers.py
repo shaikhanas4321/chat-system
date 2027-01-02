@@ -6,30 +6,31 @@ from channels.db import database_sync_to_async
 from chat.models import Conversation , Message
 class ChatConsumer(AsyncWebsocketConsumer):
     async def connect(self):
-         user = self.scope["user"]
-         if not user.is_authenticated:
+        user = self.scope["user"]
+        print("USER ID:", user.pk)
+        if not user.is_authenticated:
              await self.close(code=4001)
              return
-         self.conversation_id = self.scope['url_route']['kwargs']['conversation_id']
-         is_member = await self.is_conversation_member(
+        self.conversation_id = self.scope['url_route']['kwargs']['conversation_id']
+        is_member = await self.is_conversation_member(
              user.pk,
              self.conversation_id
          )
-         if not is_member:
+        if not is_member:
              await self.close(code=4003)
              return
          
-         self.room_group_name = f"chat_{self.conversation_id}"
+        self.room_group_name = f"chat_{self.conversation_id}"
 
-         await self.channel_layer.group_add(
+        await self.channel_layer.group_add(
               self.room_group_name,
               self.channel_name
          )
-         await self.accept()
+        await self.accept()
 
     async def disconnect(self, code):
          if hasattr(self, "room_group_name"):
-          await self.channel_layer.group_discard(
+            await self.channel_layer.group_discard(
             self.room_group_name,
             self.channel_name
         )
@@ -37,19 +38,19 @@ class ChatConsumer(AsyncWebsocketConsumer):
       try:
         data  = json.loads(text_data)
       except (json.JSONDecodeError , TypeError):
-          await self.send(text_data=json.dump({
+          await self.send(text_data=json.dumps({
               "error ":"invalid JSON"
           }))
           return
       content = data.get("message")
       if not isinstance(content , str) or not content.strip():
-          await self.send(text_data=json.dump({
+          await self.send(text_data=json.dumps({
               "error":"message cannot be empty ."
           }))
           return
       content = content.strip()
       if len(content) > 5000:
-          await self.send(text_data=json.dump({
+          await self.send(text_data=json.dumps({
               "error": "Message is too long."
           }))
           return
@@ -81,7 +82,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
     @database_sync_to_async
     def save_message(self , content):
         message = Message.objects.create(
-           conversation = self.conversation_id,
+           conversation_id = self.conversation_id,
            sender_id = self.scope["user"].pk,
            content = content
         )
