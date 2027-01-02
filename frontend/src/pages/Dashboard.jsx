@@ -146,26 +146,63 @@ export default function Dashboard() {
     socket.onopen = () => {
       console.log('chat websocket connected')
     };
-    socket.onmessage = (event)=>{
-      const data = JSON.parse(event.data);
-      if(data.error){
-        console.error('server error:' , data.error);
-        return;
-      }
-      const newMessage = {
+socket.onmessage = (event) => {
+  console.log("FRONTEND RECEIVED:", event.data);
+  const data = JSON.parse(event.data);
+  console.log("PARSED DATA:", data);
+  // 1. Handle server acknowledgement
+  if (data.type === 'chat.message') {
+     console.log("CHAT MESSAGE HANDLER EXECUTED:", data);
+    console.log('Message saved successfully:', data.message_id);
+
+    setMessages((prevMessages) =>
+      prevMessages.map((msg) =>
+        msg.client_message_id === data.client_message_id
+          ? { ...msg, status: 'sent', id: data.message_id }
+          : msg
+      )
+    );
+    setIsSending(false);
+    return;
+  }
+
+  // 2. Handle server errors
+  if (data.error) {
+    console.error('Server Error:', data.error);
+    return;
+  }
+
+  // 3. Handle incoming chat messages
+  if (data.type === 'chat.message') {
+    const newMessage = {
       id: data.id,
       content: data.message,
       sender: data.sender_id,
       created_at: data.created_at,
-      };
-      setMessages((prevMessages) =>{
-        const alreadyExist = prevMessages.some(
-          (msg) => msg.id === newMessage.id
-        );
-      if (alreadyExist) return prevMessages;
-      return[...prevMessages, newMessage];
-      });
+      client_message_id: data.client_message_id,
+      status:'sent',
     };
+
+    setMessages((prevMessages) => {
+      const existingIndex = prevMessages.some(
+        (msg) => msg.client_message_id === newMessage.client_message_id
+      );
+
+      if(existingIndex !== -1){
+        return prevMessages.map((msg , index)=>
+          index === existingIndex ? newMessage :msg
+        
+        );
+
+      }
+      if(prevMessages.some((msg)=> msg.id === newMessage.id)){
+        return prevMessages;
+      }
+
+      return [...prevMessages, newMessage];
+    });
+  }
+};
     socket.onerror = (error) =>{
       console.error('WebSocket Error:', error);
 
@@ -209,16 +246,40 @@ export default function Dashboard() {
     const socket = socketRef.current;
     if (!socket || socket.readyState !== WebSocket.OPEN){
       alert('chat connection is not ready , please wait');
+      return;
     }
       const text = composerText.trim();
 
-  setIsSending(true);
+     const clientMessageId = crypto.randomUUID();
+     const pendingMessage ={
+      id:`temp-${clientMessageId}`,
+      content: text,
+      sender: currentUser.id,
+      created_at: new Date().toISOString(),
+      client_message_id: clientMessageId,
+      status: 'sending',
+     }
+     setMessages((prev)=> [...prev, pendingMessage]);
+     setIsSending(true);
+     try{
+      socket.send(JSON.stringify({
+      message: text,
+      client_message_id: clientMessageId,
+    }));
+    setComposerText('');
+     } catch (error) {
+    console.error('Message sending failed:', error);
 
-  socket.send(JSON.stringify({
-    message: text,
-  }));
-  setComposerText('');
-  setIsSending(false);
+    setMessages((prev) =>
+      prev.map((msg) =>
+        msg.client_message_id === clientMessageId
+          ? { ...msg, status: 'failed' }
+          : msg
+      )
+    );
+
+    setIsSending(false);
+  }
   };
 
   // 5. Create or Open Conversation with Another User
@@ -522,8 +583,14 @@ export default function Dashboard() {
                             {msg.content}
                           </div>
                           <span className="message-timestamp-meta">
-                            {formatTime(msg.created_at)}
-                          </span>
+                                 {formatTime(msg.created_at)}
+
+                                 {isSent && msg.status === 'sending' && ' · Sending...'}
+
+                                 {isSent && msg.status === 'sent' && ' · ✓ Sent'} 
+
+                                   {isSent && msg.status === 'failed' && ' · Failed'}
+                                   </span>
                         </div>
                       );
                     })

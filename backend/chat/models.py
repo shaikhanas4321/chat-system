@@ -49,7 +49,7 @@ class Message(models.Model):
         on_delete=models.CASCADE,
         related_name="sent_messages"
     )
-
+    client_message_id = models.UUIDField(null=True , blank=True)
     content = models.TextField()
 
     is_read = models.BooleanField(default=False)
@@ -76,6 +76,16 @@ class Message(models.Model):
 
     class Meta:
         ordering = ["created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=[
+                    "conversation",
+                    "sender",
+                    "client_message_id"
+                ],
+                name="uniq_msg_client_id_per_sender_conv"
+            )
+        ]
 
     def __str__(self):
         return f"Message from {self.sender}"
